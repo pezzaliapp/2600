@@ -1,7 +1,7 @@
 {
-  "name": "Best of Atari 2600",
-  "short_name": "Atari 2600",
-  "description": "Cinque ricreazioni originali dei classici Atari 2600: Pitfall, River Raid, Space Invaders, Maze Muncher ed Enduro.",
+  "name": "Retro Arcade — Emulatore stile classici",
+  "short_name": "Retro Arcade",
+  "description": "Raccolta gratuita di cinque ricreazioni originali in stile arcade anni '80. Nessuna ROM né contenuto di terze parti: solo omaggi scritti da zero.",
   "start_url": "index.html",
   "scope": "./",
   "display": "fullscreen",

@@ -1,5 +1,6 @@
 /* ============================================================
-   Best of Atari 2600 — original recreations
+   Retro Arcade — Emulazione in stile classici anni '80
+   Ricreazioni originali (nessuna ROM / codice / asset di terzi)
    Engine + input + sound + 5 games
    ============================================================ */
 (()=>{
@@ -232,8 +233,9 @@ const Pitfall=(()=>{
       // ground strip
       rect(0,GROUND,W,8,'#caa64b');
       rect(0,GROUND+8,W,H-GROUND-8,'#000');
-      // underground brick (decor)
-      for(let x=0;x<W;x+=16) rect(x+ (Math.floor(-scrollx)%16),GROUND+10,14,8,'#7a1d12');
+      // underground brick (decor) — offset sempre in [-16,0) cosi' copre tutta la fascia
+      const boff=((Math.floor(-scrollx)%16)+16)%16-16;
+      for(let x=boff;x<W;x+=16) rect(x,GROUND+10,14,8,'#7a1d12');
       // obstacles
       for(const o of obstacles){
         if(o.type==='pit'){ rect(o.x,GROUND,o.w,H-GROUND,'#000'); }
@@ -475,16 +477,27 @@ const Maze=(()=>{
     build();
     pac={cx:13,cy:16,x:0,y:0,dir:{x:0,y:0},want:{x:0,y:0},mouth:0};
     pac.x=pac.cx*TS+TS/2; pac.y=pac.cy*TS+TS/2;
+    // BUGFIX: i fantasmi 3 e 4 nascevano dentro un muro (cy:11) e la porta '-'
+    // era un muro anche per loro: nessuno usciva mai dalla casa.
     ghosts=[
-      {cx:13,cy:10,col:'#e84a3a',x:0,y:0,dir:{x:1,y:0},home:0},
-      {cx:14,cy:10,col:'#f4a6d4',x:0,y:0,dir:{x:-1,y:0},home:30},
-      {cx:13,cy:11,col:'#4ad4e8',x:0,y:0,dir:{x:1,y:0},home:60},
-      {cx:14,cy:11,col:'#f4b24a',x:0,y:0,dir:{x:-1,y:0},home:90},
+      {cx:12,cy:10,col:'#e84a3a',x:0,y:0,dir:{x: 1,y:0},home:0},
+      {cx:13,cy:10,col:'#f4a6d4',x:0,y:0,dir:{x:-1,y:0},home:35},
+      {cx:14,cy:10,col:'#4ad4e8',x:0,y:0,dir:{x: 1,y:0},home:70},
+      {cx:15,cy:10,col:'#f4b24a',x:0,y:0,dir:{x:-1,y:0},home:105},
     ];
-    for(const g of ghosts){ g.x=g.cx*TS+TS/2; g.y=g.cy*TS+TS/2; g.frt=0; g.t=0; }
+    for(const g of ghosts){ g.x=g.cx*TS+TS/2; g.y=g.cy*TS+TS/2; g.frt=0; g.t=0; g.ghost=true; g.dcx=-1; g.dcy=-1; }
     score=0; lives=3; state='play'; powerT=0;
   }
-  const wall=(cx,cy)=>{ if(cy<0||cy>=ROWS)return true; cx=(cx+COLS)%COLS; const c=grid[cy][cx]; return c==='#'||c==='-'; };
+  // la porta '-' e' attraversabile SOLO dai fantasmi che si trovano dentro/sulla casa
+  const inHouse=e=>e.cy>=9 && e.cy<=10 && e.cx>=11 && e.cx<=16;
+  const wall=(cx,cy,e)=>{ if(cy<0||cy>=ROWS)return true; cx=(cx+COLS)%COLS; const c=grid[cy][cx];
+    if(c==='-') return !(e&&e.ghost&&inHouse(e));
+    return c==='#'; };
+  function respawnGhosts(){
+    const gx=[12,13,14,15], hm=[0,25,50,75];
+    ghosts.forEach((g,i)=>{ g.cx=gx[i]; g.cy=10; g.x=g.cx*TS+TS/2; g.y=g.cy*TS+TS/2;
+      g.frt=0; g.home=hm[i]; g.dir={x:i%2?-1:1,y:0}; g.dcx=-1; g.dcy=-1; });
+  }
   const centered=(e)=>{ const fx=e.x-(e.cx*TS+TS/2), fy=e.y-(e.cy*TS+TS/2); return Math.abs(fx)<2&&Math.abs(fy)<2; };
   return{
     init(){ reset(); setStat('PUNTI 0'); },
@@ -504,31 +517,44 @@ const Maze=(()=>{
       // ghosts
       for(const g of ghosts){
         g.t+=dt;
-        if(g.home>0){ g.home-=dt*30; // stay near home until released (counts down)
-        }
+        if(g.home>0) g.home-=dt*30;          // release timer (counts down)
         if(g.frt>0)g.frt-=dt;
+        const house=inHouse(g);
         const gs=(g.frt>0?38:52)*dt;
-        if(centered(g)){
+        // BUGFIX: decidere la direzione UNA volta per cella. Prima il selettore
+        // girava a ogni frame riagganciando il fantasma al centro cella:
+        // con passo < soglia (2px) i fantasmi restavano congelati per sempre.
+        const blocked=wall(g.cx+g.dir.x, g.cy+g.dir.y, g);
+        if(centered(g) && (g.dcx!==g.cx || g.dcy!==g.cy || blocked)){
           g.cx=(g.cx+COLS)%COLS;
-          // pick a direction toward pac (or away if frightened)
+          g.dcx=g.cx; g.dcy=g.cy;
           const opts=[{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}].filter(d=>
-            !wall(g.cx+d.x,g.cy+d.y) && !(d.x===-g.dir.x&&d.y===-g.dir.y));
+            !wall(g.cx+d.x,g.cy+d.y,g) && !(d.x===-g.dir.x&&d.y===-g.dir.y));
           if(opts.length===0)opts.push({x:-g.dir.x,y:-g.dir.y});
-          let best=opts[0],bestScore=g.frt>0?-1e9:1e9;
+          // target: pac (o fuga se spaventato); dentro la casa: pattuglia finche'
+          // home>0, poi punta sopra la porta per uscire
+          let tx=pac.cx, ty=pac.cy, flee=g.frt>0, rndAmt=0.15;
+          if(house){
+            flee=false; rndAmt=0;
+            if(g.home>0){ tx=g.cx+g.dir.x*2; ty=10; }  // avanti e indietro in attesa
+            else        { tx=13; ty=7; }               // esci dalla porta
+          }
+          let best=opts[0],bestScore=flee?-1e9:1e9;
           for(const d of opts){
             const nx=g.cx+d.x, ny=g.cy+d.y;
-            const dist=(nx-pac.cx)**2+(ny-pac.cy)**2;
-            if(g.frt>0){ if(dist>bestScore){bestScore=dist;best=d;} }
+            const dist=(nx-tx)**2+(ny-ty)**2;
+            if(flee){ if(dist>bestScore){bestScore=dist;best=d;} }
             else { if(dist<bestScore){bestScore=dist;best=d;} }
           }
-          if(Math.random()<0.15){ best=opts[ri(0,opts.length-1)]; } // a little randomness
+          if(rndAmt&&Math.random()<rndAmt){ best=opts[ri(0,opts.length-1)]; } // a little randomness
           g.dir=best;
           g.x=g.cx*TS+TS/2; g.y=g.cy*TS+TS/2;
         }
         stepEntity(g,gs,false);
         // collide with pac
         if(Math.hypot(g.x-pac.x,g.y-pac.y)<TS*0.7){
-          if(g.frt>0){ score+=200; g.frt=0; g.cx=13;g.cy=10;g.x=g.cx*TS+TS/2;g.y=g.cy*TS+TS/2; beep(880,0.1);}
+          if(g.frt>0){ score+=200; g.frt=0; g.cx=13;g.cy=10;g.x=g.cx*TS+TS/2;g.y=g.cy*TS+TS/2;
+            g.dir={x:1,y:0}; g.home=25; g.dcx=-1; g.dcy=-1; beep(880,0.1);}  // torna in casa e riparte
           else return die();
         }
       }
@@ -568,10 +594,10 @@ const Maze=(()=>{
     const atCenter = Math.abs(e.x-cellX)<=step && Math.abs(e.y-cellY)<=step;
     // turn toward wanted dir only when it's a NEW direction and the path is open
     if(isPac && atCenter && (e.want.x||e.want.y) && (e.want.x!==e.dir.x || e.want.y!==e.dir.y)){
-      if(!wall(e.cx+e.want.x, e.cy+e.want.y)){ e.dir={...e.want}; e.x=cellX; e.y=cellY; }
+      if(!wall(e.cx+e.want.x, e.cy+e.want.y, e)){ e.dir={...e.want}; e.x=cellX; e.y=cellY; }
     }
     // stop at a wall directly ahead
-    if(atCenter && wall(e.cx+e.dir.x, e.cy+e.dir.y)){ e.x=cellX; e.y=cellY; if(isPac)e.dir={x:0,y:0}; return; }
+    if(atCenter && wall(e.cx+e.dir.x, e.cy+e.dir.y, e)){ e.x=cellX; e.y=cellY; if(isPac)e.dir={x:0,y:0}; return; }
     e.x+=e.dir.x*step; e.y+=e.dir.y*step;
     // keep the off-axis coordinate locked to the lane center (prevents drift)
     if(e.dir.x){ e.y += (cellY-e.y)*Math.min(1,step*0.5); }
@@ -582,8 +608,8 @@ const Maze=(()=>{
   }
   function die(){ if(state!=='play')return; state='dead'; lives--; beep(160,0.3,'sawtooth',0.12);
     setTimeout(()=>{ if(lives<=0){ state='over'; showMsg('GAME OVER',gameOverLine('pacman',score,'Punti'),'RIGIOCA',()=>reset()); }
-      else { pac.cx=13;pac.cy=16;pac.x=pac.cx*TS+TS/2;pac.y=pac.cy*TS+TS/2;pac.dir={x:0,y:0};
-        for(const g of ghosts){g.cx=13;g.cy=10;g.x=g.cx*TS+TS/2;g.y=g.cy*TS+TS/2;g.frt=0;} state='play'; }
+      else { pac.cx=13;pac.cy=16;pac.x=pac.cx*TS+TS/2;pac.y=pac.cy*TS+TS/2;pac.dir={x:0,y:0};pac.want={x:0,y:0};
+        respawnGhosts(); state='play'; }
     },500); }
 })();
 

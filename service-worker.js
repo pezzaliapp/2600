@@ -1,4 +1,4 @@
-const CACHE='atari2600-v3';
+const CACHE='retroarcade-v4';
 const ASSETS=['index.html','games.js','manifest.json',
   'icons/icon-192.png','icons/icon-512.png','icons/icon-512-maskable.png'];
 
